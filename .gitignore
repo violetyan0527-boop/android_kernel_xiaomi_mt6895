@@ -95,6 +95,9 @@ modules.order
 !.gitattributes
 !.gitignore
 !.mailmap
+!.github/
+!.github/workflows/
+!.github/workflows/build_xaga.yml
 
 #
 # Generated include files

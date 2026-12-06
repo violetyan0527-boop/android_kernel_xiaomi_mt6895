@@ -1,0 +1,86 @@
+name: Build xaga ESK kernel
+
+on:
+  push:
+    branches:
+      - "**"
+  workflow_dispatch:
+    inputs:
+      ksu:
+        description: Include KernelSU (ReSukiSU)
+        type: boolean
+        required: false
+        default: false
+      susfs:
+        description: Include SUSFS (requires KernelSU)
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xaga-kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build flashable AnyKernel3 package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      BUILD_TARGET: xaga
+      BRANCH_OVERRIDE: ${{ github.sha }}
+      RESET_SOURCES: "false"
+      TG_NOTIFY: "false"
+      KSU: ${{ inputs.ksu || false }}
+      SUSFS: ${{ inputs.susfs || false }}
+      LXC: "false"
+      STOCK_CONFIG: "true"
+      GH_TOKEN: ${{ github.token }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+    steps:
+      - name: Check out pinned ESK build scripts
+        uses: actions/checkout@v6.0.1
+        with:
+          repository: qweraqq/xaga_esk_builder
+          ref: b6f11bd7976f5200a69e61d71c5d74109a19bd66
+          path: builder
+          fetch-depth: 1
+
+      - name: Check out this kernel revision
+        uses: actions/checkout@v6.0.1
+        with:
+          path: builder/kernel
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            aria2 bc bison build-essential ccache curl flex git jq \
+            libfaketime lz4 python3-requests tar upx unzip wget zip zstd
+
+      - name: Build kernel and package AnyKernel3
+        run: ./build.sh
+        working-directory: builder
+
+      - name: Prepare stable artifact filename
+        run: |
+          package="$(find builder/out -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          test -n "$package"
+          cp "$package" "$GITHUB_WORKSPACE/AnyKernel3.zip"
+          sha256sum "$GITHUB_WORKSPACE/AnyKernel3.zip" > "$GITHUB_WORKSPACE/AnyKernel3.zip.sha256"
+
+      - name: Upload flashable AnyKernel3 package
+        uses: actions/upload-artifact@v6
+        with:
+          name: AnyKernel3
+          path: |
+            AnyKernel3.zip
+            AnyKernel3.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

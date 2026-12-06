@@ -71,6 +71,10 @@
 #include <uapi/linux/sched/types.h>
 #include <uapi/linux/android/binder.h>
 
+#ifdef CONFIG_REKERNEL
+#include <linux/rekernel.h>
+#endif
+
 #include <asm/cacheflush.h>
 
 #include "binder_internal.h"
@@ -3435,6 +3439,12 @@ static void binder_transaction(struct binder_proc *proc,
 	}
 
 	trace_binder_transaction(reply, t, target_node);
+
+#ifdef CONFIG_REKERNEL
+	/* Keep this hook outside Binder's freezer transaction-list locks. */
+	rekernel_binder_transaction(reply, proc->tsk, target_proc->tsk,
+				   !reply && (t->flags & TF_ONE_WAY), tr);
+#endif
 
 	t->buffer = binder_alloc_new_buf(&target_proc->alloc, tr->data_size,
 		tr->offsets_size, extra_buffers_size,

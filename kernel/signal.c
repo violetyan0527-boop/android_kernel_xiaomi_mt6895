@@ -48,6 +48,10 @@
 #include <linux/audit.h>
 #include <linux/oom.h>
 
+#ifdef CONFIG_REKERNEL
+#include <linux/rekernel.h>
+#endif
+
 #define CREATE_TRACE_POINTS
 #include <trace/events/signal.h>
 
@@ -1299,6 +1303,11 @@ int do_send_sig_info(int sig, struct kernel_siginfo *info, struct task_struct *p
 		ret = send_signal(sig, info, p, type);
 		unlock_task_sighand(p, &flags);
 	}
+
+#ifdef CONFIG_REKERNEL
+	if (!ret)
+		rekernel_signal(current, p, sig);
+#endif
 
 	return ret;
 }
