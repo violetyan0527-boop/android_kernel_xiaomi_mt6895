@@ -72,7 +72,8 @@ jobs:
           package="$(find builder/out -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
           test -n "$package"
           cp "$package" "$GITHUB_WORKSPACE/AnyKernel3.zip"
-          sha256sum "$GITHUB_WORKSPACE/AnyKernel3.zip" > "$GITHUB_WORKSPACE/AnyKernel3.zip.sha256"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum AnyKernel3.zip > AnyKernel3.zip.sha256
 
       - name: Upload flashable AnyKernel3 package
         uses: actions/upload-artifact@v6
