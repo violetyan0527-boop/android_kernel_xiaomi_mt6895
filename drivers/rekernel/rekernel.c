@@ -12,10 +12,12 @@
 #include <linux/uidgid.h>
 #include <linux/workqueue.h>
 #include <net/net_namespace.h>
+#include <net/netlink.h>
 #include <net/sock.h>
 #include <uapi/linux/android/binder.h>
 
 #ifdef CONFIG_REKERNEL_NETWORK
+#include <linux/ip.h>
 #include <linux/ipv6.h>
 #include <linux/netfilter.h>
 #include <linux/netfilter_ipv4.h>
@@ -98,7 +100,7 @@ static void rekernel_netlink_receive(struct sk_buff *skb)
 	if (!skb || NETLINK_CB(skb).portid != REKERNEL_USER_PORT)
 		return;
 
-	nlmsg_for_each_msg(nlh, skb->data, skb->len, remaining) {
+	nlmsg_for_each_msg(nlh, nlmsg_hdr(skb), skb->len, remaining) {
 		if (nlmsg_len(nlh) == sizeof(remove_command) - 1 &&
 		    !memcmp(nlmsg_data(nlh), remove_command,
 			    sizeof(remove_command) - 1))
@@ -106,7 +108,7 @@ static void rekernel_netlink_receive(struct sk_buff *skb)
 	}
 }
 
-static const struct netlink_kernel_cfg rekernel_netlink_cfg = {
+static struct netlink_kernel_cfg rekernel_netlink_cfg = {
 	.input = rekernel_netlink_receive,
 };
 
