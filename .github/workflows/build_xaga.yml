@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       ksu:
-        description: Include KernelSU (ReSukiSU)
+        description: Include KernelSU (BakaSU / ReSukiSU)
         type: boolean
         required: false
-        default: false
+        default: true
       susfs:
         description: Include SUSFS (requires KernelSU)
         type: boolean
         required: false
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -34,8 +34,8 @@ jobs:
       BRANCH_OVERRIDE: ${{ github.ref_name }}
       RESET_SOURCES: "false"
       TG_NOTIFY: "false"
-      KSU: ${{ inputs.ksu || false }}
-      SUSFS: ${{ inputs.susfs || false }}
+      KSU: ${{ github.event_name == 'workflow_dispatch' && inputs.ksu || github.event_name != 'workflow_dispatch' }}
+      SUSFS: ${{ github.event_name == 'workflow_dispatch' && inputs.susfs || github.event_name != 'workflow_dispatch' }}
       LXC: "false"
       STOCK_CONFIG: "true"
       GH_TOKEN: ${{ github.token }}
@@ -63,10 +63,18 @@ jobs:
             aria2 bc bison build-essential ccache curl flex git jq \
             libfaketime lz4 python3-requests tar upx unzip wget zip zstd
 
-      - name: Patch ESK builder for current AnyKernel3 xaga layout
+      - name: Patch ESK builder for current AnyKernel3 and SUSFS layout
         run: |
           python3 - <<'PY'
           from pathlib import Path
+
+          patch_path = Path("builder/build/patch.sh")
+          patch_src = patch_path.read_text()
+          old_ksu = '        install_ksu "ESK-Project/ReSukiSU" "main"'
+          new_ksu = '        install_ksu "Baka-SU/BakaSU" "main"'
+          assert old_ksu in patch_src, "old_ksu not found"
+          patch_src = patch_src.replace(old_ksu, new_ksu, 1)
+          patch_path.write_text(patch_src)
 
           mod_path = Path("builder/ci/module.sh")
           mod_src = mod_path.read_text()
@@ -131,7 +139,7 @@ jobs:
 
           pkg_path.write_text(pkg_src)
           PY
-          bash -n builder/ci/module.sh builder/ci/package.sh
+          bash -n builder/build/patch.sh builder/ci/module.sh builder/ci/package.sh
 
       - name: Build kernel and package AnyKernel3
         run: ./build.sh
@@ -139,6 +147,14 @@ jobs:
 
       - name: Prepare stable artifact filename
         run: |
+          if [[ "${KSU}" == "true" ]]; then
+            grep -Fxq 'CONFIG_KSU=y' builder/work/.config
+          fi
+          if [[ "${SUSFS}" == "true" ]]; then
+            grep -Fxq 'CONFIG_KSU_SUSFS=y' builder/work/.config
+          fi
+          grep -Fxq 'CONFIG_REKERNEL=y' builder/work/.config
+          ! grep -Fxq 'CONFIG_KASAN=y' builder/work/.config
           package="$(find builder/out -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
           test -n "$package"
           entries="$(unzip -Z1 "$package")"
