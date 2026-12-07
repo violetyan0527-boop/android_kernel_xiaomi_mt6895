@@ -63,6 +63,76 @@ jobs:
             aria2 bc bison build-essential ccache curl flex git jq \
             libfaketime lz4 python3-requests tar upx unzip wget zip zstd
 
+      - name: Patch ESK builder for current AnyKernel3 xaga layout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          mod_path = Path("builder/ci/module.sh")
+          mod_src = mod_path.read_text()
+
+          old_stage_end = '    success "Modules staged"'
+          new_stage_end = '''    local list_file tmp_list mod
+              for list_file in "$MODULES_LOAD_DLKM" "$MODULES_LOAD_VENDOR_BOOT" "$MODULES_LOAD_RECOVERY"; do
+                  tmp_list="$(mktemp)"
+                  while IFS= read -r mod; do
+                      mod="${mod%$'\r'}"
+                      [[ -n "$mod" ]] || continue
+                      if [[ -f "$MODULES_STAGE/$mod" ]]; then
+                          printf '%s\n' "$mod" >> "$tmp_list"
+                      else
+                          warn "Skipping unbuilt module from $(basename "$list_file"): $mod"
+                      fi
+                  done < "$list_file"
+                  test -s "$tmp_list"
+                  mv "$tmp_list" "$list_file"
+              done
+
+              success "Modules staged"'''
+          assert old_stage_end in mod_src, "old_stage_end not found"
+          mod_src = mod_src.replace(old_stage_end, new_stage_end, 1)
+
+          old_fs_cfg = '    cat > "$DLKM_FS_CONFIG" << \'EOF\''
+          new_fs_cfg = '    mkdir -p "$AK3/config"\n    cat > "$DLKM_FS_CONFIG" << \'EOF\''
+          assert old_fs_cfg in mod_src, "old_fs_cfg not found"
+          mod_src = mod_src.replace(old_fs_cfg, new_fs_cfg, 1)
+
+          for old_cp in (
+              '    cp -p "$VENDOR_BOOT_PACKAGE" "$AK3/modules/"',
+              '    cp -p "$VENDOR_DLKM_PACKAGE" "$AK3/modules/"',
+          ):
+              assert old_cp in mod_src, f"not found: {old_cp}"
+              mod_src = mod_src.replace(
+                  old_cp,
+                  '    # ESK-Project/AnyKernel3@xaga consumes combined $AK3/module.tar.xz in package_anykernel()',
+                  1,
+              )
+
+          mod_path.write_text(mod_src)
+
+          pkg_path = Path("builder/ci/package.sh")
+          pkg_src = pkg_path.read_text()
+
+          old_ak3_clean = '    info "Cleaning up AK3..."'
+          new_ak3_clean = '''    if [[ "$BUILD_TARGET" == "xaga" ]]; then
+                  info "Packing combined module.tar.xz for AnyKernel3..."
+                  local mod_tmp
+                  mod_tmp="$(mktemp -d)"
+                  mkdir -p "$mod_tmp/vendor_dlkm" "$mod_tmp/vendor_boot"
+                  tar -xpf "$VENDOR_DLKM_PACKAGE" -C "$mod_tmp/vendor_dlkm"
+                  tar -xpf "$VENDOR_BOOT_PACKAGE" -C "$mod_tmp/vendor_boot"
+                  tar -C "$mod_tmp" -cpf - vendor_dlkm/ vendor_boot/ | xz -9e -T0 > "$AK3/module.tar.xz"
+                  rm -rf "$mod_tmp"
+              fi
+
+              info "Cleaning up AK3..."'''
+          assert old_ak3_clean in pkg_src, "old_ak3_clean not found"
+          pkg_src = pkg_src.replace(old_ak3_clean, new_ak3_clean, 1)
+
+          pkg_path.write_text(pkg_src)
+          PY
+          bash -n builder/ci/module.sh builder/ci/package.sh
+
       - name: Build kernel and package AnyKernel3
         run: ./build.sh
         working-directory: builder
@@ -71,6 +141,10 @@ jobs:
         run: |
           package="$(find builder/out -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
           test -n "$package"
+          entries="$(unzip -Z1 "$package")"
+          for entry in Image.zst Image.zst.sha256 module.tar.xz config/vendor_dlkm_fs_config; do
+            grep -Fxq "$entry" <<< "$entries"
+          done
           cp "$package" "$GITHUB_WORKSPACE/AnyKernel3.zip"
           cd "$GITHUB_WORKSPACE"
           sha256sum AnyKernel3.zip > AnyKernel3.zip.sha256
