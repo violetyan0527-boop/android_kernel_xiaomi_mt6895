@@ -96,6 +96,17 @@ jobs:
           new_ksu = '        install_ksu "Baka-SU/BakaSU" "main"'
           assert old_ksu in patch_src, "old_ksu not found"
           patch_src = patch_src.replace(old_ksu, new_ksu, 1)
+          old_susfs_cp = '    cp -R "$susfs_patches"/fs/* ./fs'
+          new_susfs_cp = (
+              '    cp -R "$susfs_patches"/fs/* ./fs\n'
+              '    python3 -c \'from pathlib import Path; p = Path("fs/susfs.c"); s = p.read_text(); '
+              'old = "#else\\n#define SUSFS_LOGI(fmt, ...) \\n#define SUSFS_LOGE(fmt, ...) \\n#endif"; '
+              'new = "#else\\n#define SUSFS_LOGI(fmt, ...)\\n#define SUSFS_LOGE(fmt, ...)\\n#define SUSFS_LOGI_RL(fmt, ...)\\n#define SUSFS_LOGE_RL(fmt, ...)\\n#endif"; '
+              's = s.replace(old, new, 1) if old in s else s.replace("#else\\n#define SUSFS_LOGI(fmt, ...)\\n#define SUSFS_LOGE(fmt, ...)\\n#endif", new, 1); '
+              'p.write_text(s)\''
+          )
+          assert old_susfs_cp in patch_src, "old_susfs_cp not found"
+          patch_src = patch_src.replace(old_susfs_cp, new_susfs_cp, 1)
           patch_path.write_text(patch_src)
 
           mod_path = Path("builder/ci/module.sh")
