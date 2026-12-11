@@ -85,7 +85,7 @@ jobs:
           assert old_make_args in setup_src, "old_make_args not found"
           setup_src = setup_src.replace(old_make_args, new_make_args, 1)
           old_export = '        export KBUILD_BUILD_USER KBUILD_BUILD_HOST'
-          new_export = '        export KBUILD_BUILD_USER KBUILD_BUILD_HOST KBUILD_BUILD_VERSION="1" KBUILD_BUILD_TIMESTAMP="Thu Jan 23 11:36:14 UTC 2025"'
+          new_export = '        export KBUILD_BUILD_USER KBUILD_BUILD_HOST KBUILD_BUILD_VERSION="1" KBUILD_BUILD_TIMESTAMP="Thu Jan 23 11:36:14 UTC 2025" LOCALVERSION=""'
           assert old_export in setup_src, "old_export not found"
           setup_src = setup_src.replace(old_export, new_export, 1)
           setup_path.write_text(setup_src)
@@ -111,6 +111,11 @@ jobs:
 
           mod_path = Path("builder/ci/module.sh")
           mod_src = mod_path.read_text()
+
+          old_krel = '    krel="$(make -s -C "$KERNEL" O="$KERNEL_OUT" kernelrelease)"'
+          new_krel = '    krel="$(cat "$KERNEL_OUT/include/config/kernel.release")"'
+          assert mod_src.count(old_krel) == 2, f"expected 2 old_krel, found {mod_src.count(old_krel)}"
+          mod_src = mod_src.replace(old_krel, new_krel)
 
           old_stage_end = '    success "Modules staged"'
           new_stage_end = '''    local list_file tmp_list mod
