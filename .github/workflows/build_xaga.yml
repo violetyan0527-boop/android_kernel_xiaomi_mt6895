@@ -68,6 +68,28 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
+          cfg_path = Path("builder/config.sh")
+          cfg_src = cfg_path.read_text()
+          for old_line, new_line in (
+              ('KBUILD_BUILD_USER="builder"', 'KBUILD_BUILD_USER="build-user"'),
+              ('KBUILD_BUILD_HOST="esk"', 'KBUILD_BUILD_HOST="build-host"'),
+          ):
+              assert old_line in cfg_src, f"not found in config.sh: {old_line}"
+              cfg_src = cfg_src.replace(old_line, new_line, 1)
+          cfg_path.write_text(cfg_src)
+
+          setup_path = Path("builder/build/setup.sh")
+          setup_src = setup_path.read_text()
+          old_make_args = '        LLVM="1" LD="ld.lld"'
+          new_make_args = '        LLVM="1" LD="ld.lld" LOCALVERSION=""'
+          assert old_make_args in setup_src, "old_make_args not found"
+          setup_src = setup_src.replace(old_make_args, new_make_args, 1)
+          old_export = '        export KBUILD_BUILD_USER KBUILD_BUILD_HOST'
+          new_export = '        export KBUILD_BUILD_USER KBUILD_BUILD_HOST KBUILD_BUILD_VERSION="1" KBUILD_BUILD_TIMESTAMP="Thu Jan 23 11:36:14 UTC 2025"'
+          assert old_export in setup_src, "old_export not found"
+          setup_src = setup_src.replace(old_export, new_export, 1)
+          setup_path.write_text(setup_src)
+
           patch_path = Path("builder/build/patch.sh")
           patch_src = patch_path.read_text()
           old_ksu = '        install_ksu "ESK-Project/ReSukiSU" "main"'
@@ -139,7 +161,7 @@ jobs:
 
           pkg_path.write_text(pkg_src)
           PY
-          bash -n builder/build/patch.sh builder/ci/module.sh builder/ci/package.sh
+          bash -n builder/config.sh builder/build/setup.sh builder/build/patch.sh builder/ci/module.sh builder/ci/package.sh
 
       - name: Build kernel and package AnyKernel3
         run: ./build.sh
@@ -155,6 +177,17 @@ jobs:
           fi
           grep -Fxq 'CONFIG_REKERNEL=y' builder/work/.config
           ! grep -Fxq 'CONFIG_KASAN=y' builder/work/.config
+          ! grep -Fxq 'CONFIG_LOCALVERSION_AUTO=y' builder/work/.config
+          if [[ "${SUSFS}" == "true" ]]; then
+            grep -Fxq 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' builder/work/.config
+            ! grep -Fxq 'CONFIG_KSU_SUSFS_ENABLE_LOG=y' builder/work/.config
+          fi
+          krel="$(cat builder/work/include/config/kernel.release)"
+          echo "Built kernel release: $krel"
+          [[ "$krel" == *-android12-9-00064-gea4a6f067d3f-ab12969919 ]]
+          [[ "$krel" != *esk* && "$krel" != *dirty* && "$krel" != *+* ]]
+          grep -Fq 'LINUX_COMPILE_BY "build-user"' builder/work/include/generated/compile.h
+          grep -Fq 'LINUX_COMPILE_HOST "build-host"' builder/work/include/generated/compile.h
           package="$(find builder/out -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
           test -n "$package"
           entries="$(unzip -Z1 "$package")"
