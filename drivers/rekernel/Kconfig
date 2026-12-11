@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config REKERNEL
+	bool "Re-Kernel process and Binder notifications"
+	depends on ANDROID_BINDER_IPC && PROC_FS && CGROUPS && CGROUP_FREEZER && NET
+	help
+	  Build the Re-Kernel Netlink service and its Binder, freezer, signal,
+	  and optional network notification hooks into the kernel.
+	  This is a bool option and cannot be built as a loadable module.
+
+config REKERNEL_NETWORK
+	bool "Re-Kernel TCP wake notifications"
+	depends on REKERNEL && NETFILTER && INET
+	default n
+	help
+	  Notify the Re-Kernel userspace service about local TCP input for
+	  Android application UIDs. IPv6 is monitored when enabled in the kernel.

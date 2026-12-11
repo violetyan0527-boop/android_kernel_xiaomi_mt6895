@@ -19,6 +19,11 @@
 #include <linux/sched.h>
 #include <linux/list_lru.h>
 #include <linux/ratelimit.h>
+#include <linux/pid.h>
+#include <linux/pid_namespace.h>
+#ifdef CONFIG_REKERNEL
+#include <linux/rekernel.h>
+#endif
 #include <asm/cacheflush.h>
 #include <linux/uaccess.h>
 #include <linux/highmem.h>
@@ -28,6 +33,26 @@
 #include <trace/hooks/binder.h>
 
 struct list_lru binder_freelist;
+
+#ifdef CONFIG_REKERNEL
+static struct task_struct *binder_alloc_get_task(pid_t pid)
+{
+	struct pid *task_pid;
+	struct task_struct *task;
+
+	rcu_read_lock();
+	task_pid = find_pid_ns(pid, &init_pid_ns);
+	if (task_pid)
+		get_pid(task_pid);
+	rcu_read_unlock();
+	if (!task_pid)
+		return NULL;
+
+	task = get_pid_task(task_pid, PIDTYPE_TGID);
+	put_pid(task_pid);
+	return task;
+}
+#endif
 
 static DEFINE_MUTEX(binder_alloc_mmap_lock);
 
@@ -464,6 +489,28 @@ static struct binder_buffer *binder_alloc_new_buf_locked(
 	size_t buffer_size;
 
 	trace_android_vh_binder_alloc_new_buf_locked(size, alloc, is_async);
+
+#ifdef CONFIG_REKERNEL
+	if (is_async) {
+		size_t free_space = READ_ONCE(alloc->free_async_space);
+		size_t warn_space;
+
+		if (size > (~(size_t)0) / 3 - sizeof(struct binder_buffer))
+			warn_space = ~(size_t)0;
+		else
+			warn_space = max_t(size_t, 1U << 17,
+					   3 * (size + sizeof(struct binder_buffer)));
+
+		if (free_space < warn_space) {
+			struct task_struct *target = binder_alloc_get_task(alloc->pid);
+
+			if (target) {
+				rekernel_binder_async_pressure(current, target);
+				put_task_struct(target);
+			}
+		}
+	}
+#endif
 
 	if (is_async && alloc->free_async_space < size) {
 		binder_alloc_debug(BINDER_DEBUG_BUFFER_ALLOC,
